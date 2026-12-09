@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `idempotency-demo-boot3`: runnable Boot 3.2+ servlet/JDBC demo (Jackson 2)
+  with the same payment flow as `idempotency-demo`. Optional compose uses
+  host ports `5434` / `6381`.
+
 ## [1.2.0] - 2026-10-27
 
 ### Added
