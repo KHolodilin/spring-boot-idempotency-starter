@@ -176,7 +176,7 @@ All starters share the same `ExecutionResult` model and the same
 
 > **Do not add both Boot 4 and Boot 3 starters** on the same classpath.
 
-The snippets below use `1.2.1`. The Maven Central badges at the top of
+The snippets below use `1.2.2`. The Maven Central badges at the top of
 this page always show the latest release.
 
 ### Spring Boot 4.x — Servlet / JDBC
@@ -187,32 +187,32 @@ Maven:
 <dependency>
     <groupId>com.kholodilin</groupId>
     <artifactId>spring-boot-idempotency-starter</artifactId>
-    <version>1.2.1</version>
+    <version>1.2.2</version>
 </dependency>
 
 <!-- optional: L1 cache -->
 <dependency>
     <groupId>com.kholodilin</groupId>
     <artifactId>idempotency-local-cache-caffeine</artifactId>
-    <version>1.2.1</version>
+    <version>1.2.2</version>
 </dependency>
 
 <!-- optional: L2 cache (requires a RedisConnectionFactory, e.g. via spring-boot-starter-data-redis) -->
 <dependency>
     <groupId>com.kholodilin</groupId>
     <artifactId>idempotency-distributed-cache-redis</artifactId>
-    <version>1.2.1</version>
+    <version>1.2.2</version>
 </dependency>
 ```
 
 Gradle:
 
 ```kotlin
-implementation("com.kholodilin:spring-boot-idempotency-starter:1.2.1")
+implementation("com.kholodilin:spring-boot-idempotency-starter:1.2.2")
 
 // optional caches
-implementation("com.kholodilin:idempotency-local-cache-caffeine:1.2.1")
-implementation("com.kholodilin:idempotency-distributed-cache-redis:1.2.1")
+implementation("com.kholodilin:idempotency-local-cache-caffeine:1.2.2")
+implementation("com.kholodilin:idempotency-distributed-cache-redis:1.2.2")
 ```
 
 A PostgreSQL `DataSource` in the context is all it takes — the starter
@@ -301,12 +301,12 @@ Do not add both Boot 4 and Boot 3 starters.
 <dependency>
     <groupId>com.kholodilin</groupId>
     <artifactId>spring-boot-idempotency-starter-boot3</artifactId>
-    <version>1.2.1</version>
+    <version>1.2.2</version>
 </dependency>
 ```
 
 ```kotlin
-implementation("com.kholodilin:spring-boot-idempotency-starter-boot3:1.2.1")
+implementation("com.kholodilin:spring-boot-idempotency-starter-boot3:1.2.2")
 ```
 
 Optional caches are the same modules as Boot 4 (`idempotency-local-cache-caffeine`,
@@ -319,12 +319,12 @@ servlet starter; auto-config wires Jackson 2 via `idempotency-jackson2`.
 <dependency>
     <groupId>com.kholodilin</groupId>
     <artifactId>spring-boot-idempotency-starter-reactive-boot3</artifactId>
-    <version>1.2.1</version>
+    <version>1.2.2</version>
 </dependency>
 ```
 
 ```kotlin
-implementation("com.kholodilin:spring-boot-idempotency-starter-reactive-boot3:1.2.1")
+implementation("com.kholodilin:spring-boot-idempotency-starter-reactive-boot3:1.2.2")
 ```
 
 Same fluent API and `TransactionalOperator` requirement as the Boot 4 reactive
@@ -346,32 +346,32 @@ Maven:
 <dependency>
     <groupId>com.kholodilin</groupId>
     <artifactId>spring-boot-idempotency-starter-reactive</artifactId>
-    <version>1.2.1</version>
+    <version>1.2.2</version>
 </dependency>
 
 <!-- optional: L1 cache (same module as the JDBC starter) -->
 <dependency>
     <groupId>com.kholodilin</groupId>
     <artifactId>idempotency-local-cache-caffeine</artifactId>
-    <version>1.2.1</version>
+    <version>1.2.2</version>
 </dependency>
 
 <!-- optional: L2 cache (requires a ReactiveRedisConnectionFactory) -->
 <dependency>
     <groupId>com.kholodilin</groupId>
     <artifactId>idempotency-distributed-cache-redis-reactive</artifactId>
-    <version>1.2.1</version>
+    <version>1.2.2</version>
 </dependency>
 ```
 
 Gradle:
 
 ```kotlin
-implementation("com.kholodilin:spring-boot-idempotency-starter-reactive:1.2.1")
+implementation("com.kholodilin:spring-boot-idempotency-starter-reactive:1.2.2")
 
 // optional caches
-implementation("com.kholodilin:idempotency-local-cache-caffeine:1.2.1")
-implementation("com.kholodilin:idempotency-distributed-cache-redis-reactive:1.2.1")
+implementation("com.kholodilin:idempotency-local-cache-caffeine:1.2.2")
+implementation("com.kholodilin:idempotency-distributed-cache-redis-reactive:1.2.2")
 ```
 
 A PostgreSQL `ConnectionFactory` and `DatabaseClient` in the context are
@@ -894,8 +894,8 @@ Push a tag — CI publishes signed artifacts to Maven Central and
 creates a GitHub Release:
 
 ```bash
-git tag v1.2.1
-git push origin v1.2.1
+git tag v1.2.2
+git push origin v1.2.2
 ```
 
 ## 🤝 Contributing and support
