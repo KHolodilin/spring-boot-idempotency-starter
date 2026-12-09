@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-09
+
 ### Added
 
 - `idempotency-demo-boot3`: runnable Boot 3.2+ servlet/JDBC demo (Jackson 2)
@@ -15,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `idempotency-demo-reactive-boot3`: runnable WebFlux / R2DBC demo on Boot 3.2+
   (Jackson 2) consuming `spring-boot-idempotency-starter-reactive-boot3`.
   Local Postgres, or optional compose on host ports `5435` / `6382`.
+
+### Changed
+
+- Jackson 2 `jackson-databind` pin `2.21.4` → `2.23.0` in `idempotency-jackson2`.
+- Spotless `3.10.4` → `3.11.0`.
+- JaCoCo `0.8.15` → `0.8.16`.
+- Maven Enforcer Plugin `3.6.3` → `3.7.0`.
 
 ## [1.2.0] - 2026-10-27
 
@@ -149,7 +158,8 @@ Caffeine L1 and Redis L2 (`fail-open` by default).
 - Initial public release: JDBC starter, PostgreSQL persistence,
   Caffeine L1, Redis L2, servlet demo.
 
-[Unreleased]: https://github.com/KHolodilin/spring-boot-idempotency-starter/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/KHolodilin/spring-boot-idempotency-starter/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/KHolodilin/spring-boot-idempotency-starter/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/KHolodilin/spring-boot-idempotency-starter/compare/v1.0.1...v1.2.0
 [1.0.1]: https://github.com/KHolodilin/spring-boot-idempotency-starter/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/KHolodilin/spring-boot-idempotency-starter/compare/v0.4.0...v1.0.0
