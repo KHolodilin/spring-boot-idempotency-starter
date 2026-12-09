@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `idempotency-demo-reactive-boot3`: runnable WebFlux / R2DBC demo on Boot 3.2+
+  (Jackson 2) consuming `spring-boot-idempotency-starter-reactive-boot3`.
+  Local Postgres, or optional compose on host ports `5435` / `6382`.
+
 ## [1.2.0] - 2026-10-27
 
 ### Added

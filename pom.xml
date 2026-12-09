@@ -61,6 +61,7 @@
         <module>idempotency-spring-boot-starter-reactive-boot3</module>
         <module>idempotency-demo</module>
         <module>idempotency-demo-reactive</module>
+        <module>idempotency-demo-reactive-boot3</module>
     </modules>
 
     <properties>
