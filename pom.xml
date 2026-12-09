@@ -62,6 +62,7 @@
         <module>idempotency-demo</module>
         <module>idempotency-demo-boot3</module>
         <module>idempotency-demo-reactive</module>
+        <module>idempotency-demo-reactive-boot3</module>
     </modules>
 
     <properties>
