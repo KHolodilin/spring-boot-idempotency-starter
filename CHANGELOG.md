@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `idempotency-demo-boot3`: runnable Boot 3.2+ servlet/JDBC demo (Jackson 2)
+  with the same payment flow as `idempotency-demo`. Optional compose uses
+  host ports `5434` / `6381`.
 - `idempotency-demo-reactive-boot3`: runnable WebFlux / R2DBC demo on Boot 3.2+
   (Jackson 2) consuming `spring-boot-idempotency-starter-reactive-boot3`.
   Local Postgres, or optional compose on host ports `5435` / `6382`.

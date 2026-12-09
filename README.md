@@ -526,6 +526,7 @@ The project is split into small modules. Add only the parts you need.
 | `spring-boot-idempotency-starter-boot3` | Boot 3.2+ servlet/JDBC auto-configuration (Jackson 2) |
 | `spring-boot-idempotency-starter-reactive-boot3` | Boot 3.2+ WebFlux/R2DBC auto-configuration (Jackson 2) |
 | `idempotency-demo` | Runnable servlet demo (Boot 4): REST API, docker-compose, all scenarios |
+| `idempotency-demo-boot3` | Runnable servlet demo (Boot 3.2+, Jackson 2): same payment API; compose on ports 5434/6381 |
 | `idempotency-demo-reactive` | Runnable WebFlux demo (Boot 4; own compose ports) |
 | `idempotency-demo-reactive-boot3` | Runnable WebFlux demo (Boot 3.2+, Jackson 2; local Postgres or compose on `5435` / `6382`) |
 
@@ -675,28 +676,21 @@ Maven Central). Copy them, or implement `PersistenceStore` yourself —
 four methods.
 
 For tests that must see real `INSERT ... ON CONFLICT` behaviour, use
-Testcontainers PostgreSQL the way `idempotency-persistence-jdbc` and
-`idempotency-demo` already do.
+Testcontainers PostgreSQL the way `idempotency-persistence-jdbc`,
+`idempotency-demo`, and `idempotency-demo-boot3` already do.
 
 ## 🧪 Demo
 
 Demos listen on `http://localhost:8080` — run one at a time.
-Redis is optional (fail-open). Compose host ports do not overlap, so the
-containers can sit side by side with the other demos, including a servlet
-Boot 3 demo:
+Redis is optional (fail-open). Compose files publish distinct host ports
+so the containers can run side by side:
 
-| Module | Postgres | Redis |
-|---|---|---|
-| `idempotency-demo` (Boot 4 servlet) | `5432` | `6379` |
-| `idempotency-demo-reactive` (Boot 4 WebFlux) | `5433` | `6380` |
-| `idempotency-demo-reactive-boot3` (Boot 3.2+ WebFlux) | `5435` | `6382` |
-
-`idempotency-demo-reactive-boot3` consumes
-`spring-boot-idempotency-starter-reactive-boot3` (Jackson 2). A Postgres
-already on the machine is enough — point `spring.r2dbc.url`,
-`spring.r2dbc.username` and `spring.r2dbc.password` at that instance
-(and `spring.data.redis.host` / `spring.data.redis.port` if you use Redis).
-Compose is optional.
+| Module | Stack | Postgres | Redis |
+|---|---|---|---|
+| `idempotency-demo` | Boot 4 servlet | `5432` | `6379` |
+| `idempotency-demo-reactive` | Boot 4 WebFlux | `5433` | `6380` |
+| `idempotency-demo-boot3` | Boot 3.2+ servlet | `5434` | `6381` |
+| `idempotency-demo-reactive-boot3` | Boot 3.2+ WebFlux | `5435` | `6382` |
 
 Servlet / JDBC (Boot 4):
 
@@ -714,29 +708,40 @@ docker compose up -d
 mvn spring-boot:run
 ```
 
-WebFlux / R2DBC (Boot 3.2+), local Postgres:
+Servlet / JDBC (Boot 3.2+, Jackson 2). A local Postgres is enough — point
+`spring.datasource.*` at it, and `spring.data.redis.*` if you use Redis.
+Defaults match the optional compose file (`5434` / `6381`):
 
 ```bash
-cd idempotency-demo-reactive-boot3
+cd idempotency-demo-boot3
+docker compose up -d   # optional
 mvn spring-boot:run
 ```
 
-Or the optional compose file (host ports `5435` / `6382`, container names
-`idempotency-demo-reactive-boot3-postgres` and
-`idempotency-demo-reactive-boot3-redis`):
+```bash
+mvn -pl idempotency-demo-boot3 -am verify
+```
+
+WebFlux / R2DBC (Boot 3.2+, Jackson 2), `spring-boot-idempotency-starter-reactive-boot3`.
+A local Postgres is enough — point `spring.r2dbc.url`, `spring.r2dbc.username`
+and `spring.r2dbc.password` at it (and `spring.data.redis.host` /
+`spring.data.redis.port` if you use Redis). Defaults match the optional
+compose file (`5435` / `6382`, containers `idempotency-demo-reactive-boot3-postgres`
+and `idempotency-demo-reactive-boot3-redis`):
 
 ```bash
 cd idempotency-demo-reactive-boot3
-docker compose up -d
+docker compose up -d   # optional
 mvn spring-boot:run
 ```
 
-`mvn -pl idempotency-demo-reactive-boot3 -am verify` runs `DemoSmokeTest`
-against Testcontainers Postgres (Docker required). Redis is not required;
-the test points it at a closed port to show fail-open. Manual
-`spring-boot:run` does not need Docker.
+```bash
+mvn -pl idempotency-demo-reactive-boot3 -am verify
+```
 
-The requests below are the same on every demo:
+`verify` uses Testcontainers for Postgres and needs a Docker daemon.
+Manual `spring-boot:run` does not. Each smoke test points Redis at a dead
+port to prove fail-open. The curls below hit the same payment API on every demo.
 
 ```bash
 # first request — payment is created (201)
@@ -788,8 +793,8 @@ execution again and returns 201 with a new `paymentId`.
 
 ## 🏭 See it under load
 
-The modules `idempotency-demo` and `idempotency-demo-reactive` are
-minimal. For a production-shaped stack — servlet, WebFlux and virtual
+The modules `idempotency-demo`, `idempotency-demo-boot3`,
+`idempotency-demo-reactive`, and `idempotency-demo-reactive-boot3` are minimal. For a production-shaped stack — servlet, WebFlux and virtual
 threads, Kafka, crash recovery, Gatling, Grafana / Tempo / OpenSearch —
 see
 [spring-transactional-outbox-kafka](https://github.com/KHolodilin/spring-transactional-outbox-kafka).
@@ -852,9 +857,9 @@ manual builders and custom SPI wiring need updates:
   (Boot 3), not in core.
 - Redis caches take an injected `IdempotencySerializer`.
 
-Boot **3.2+** WebFlux demo: `idempotency-demo-reactive-boot3` (local Postgres,
-or optional compose on host ports `5435` / `6382`). Servlet Boot 3 stays on
-the `spring-boot-idempotency-starter-boot3` smoke ITs.
+Runnable Boot **3.2+** examples: `idempotency-demo-boot3` (servlet, Jackson 2,
+same payment flow as `idempotency-demo`) and `idempotency-demo-reactive-boot3`
+(WebFlux, local Postgres or optional compose on host ports `5435` / `6382`).
 Raising the Boot 3 minimum later (e.g. 3.2 → 3.4) keeps the same
 `*-boot3` artifactIds.
 
