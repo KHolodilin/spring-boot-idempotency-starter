@@ -25,8 +25,62 @@ jobs:
       - name: Check code format (Spotless)
         run: mvn -B -ntp spotless:check
 
-      - name: Build and verify
-        run: mvn -B -ntp clean verify
+      # Same lifecycle as `mvn clean verify`, split so the job log has one step per module.
+      # install runs verify (tests, Spotless, Checkstyle, PMD, CPD, JaCoCo) and publishes
+      # each reactor jar, including the core test-jar, for the modules that follow.
+      - name: Clean
+        run: mvn -B -ntp clean
+
+      - name: Verify idempotency-core
+        run: mvn -B -ntp install -pl idempotency-core
+
+      - name: Verify idempotency-core-reactive
+        run: mvn -B -ntp install -pl idempotency-core-reactive
+
+      - name: Verify idempotency-jackson3
+        run: mvn -B -ntp install -pl idempotency-jackson3
+
+      - name: Verify idempotency-jackson2
+        run: mvn -B -ntp install -pl idempotency-jackson2
+
+      - name: Verify idempotency-persistence-jdbc
+        run: mvn -B -ntp install -pl idempotency-persistence-jdbc
+
+      - name: Verify idempotency-persistence-r2dbc
+        run: mvn -B -ntp install -pl idempotency-persistence-r2dbc
+
+      - name: Verify idempotency-local-cache-caffeine
+        run: mvn -B -ntp install -pl idempotency-local-cache-caffeine
+
+      - name: Verify idempotency-distributed-cache-redis
+        run: mvn -B -ntp install -pl idempotency-distributed-cache-redis
+
+      - name: Verify idempotency-distributed-cache-redis-reactive
+        run: mvn -B -ntp install -pl idempotency-distributed-cache-redis-reactive
+
+      - name: Verify idempotency-spring-boot-starter
+        run: mvn -B -ntp install -pl idempotency-spring-boot-starter
+
+      - name: Verify idempotency-spring-boot-starter-reactive
+        run: mvn -B -ntp install -pl idempotency-spring-boot-starter-reactive
+
+      - name: Verify idempotency-spring-boot-starter-boot3
+        run: mvn -B -ntp install -pl idempotency-spring-boot-starter-boot3
+
+      - name: Verify idempotency-spring-boot-starter-reactive-boot3
+        run: mvn -B -ntp install -pl idempotency-spring-boot-starter-reactive-boot3
+
+      - name: Verify idempotency-demo
+        run: mvn -B -ntp install -pl idempotency-demo
+
+      - name: Verify idempotency-demo-boot3
+        run: mvn -B -ntp install -pl idempotency-demo-boot3
+
+      - name: Verify idempotency-demo-reactive
+        run: mvn -B -ntp install -pl idempotency-demo-reactive
+
+      - name: Verify idempotency-demo-reactive-boot3
+        run: mvn -B -ntp install -pl idempotency-demo-reactive-boot3
 
       - name: Verify Boot 3 servlet starter on 3.4
         run: mvn -B -ntp verify -pl idempotency-spring-boot-starter-boot3 -am -P boot3-34
