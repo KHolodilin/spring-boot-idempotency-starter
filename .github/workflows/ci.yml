@@ -6,8 +6,10 @@ on:
   pull_request:
     branches: [ main ]
 
-# Parallel jobs hit Maven Central together. Retry only HTTP 429; a test failure
-# still fails the job on the first attempt.
+# One job resolves dependencies and saves ~/.m2. Later jobs restore that
+# cache before Maven runs, so the matrix does not stampede Central for
+# reactor-core. A 429 on that single resolve is retried; any other Maven
+# failure, including a test failure, still fails on the first attempt.
 env:
   MVN_RETRY_ONLY_429: "1"
 
@@ -15,8 +17,8 @@ env:
 # wave's jobs succeed. Each job installs the parent POM, then builds its module
 # with -am from the repo root so reactor dependencies resolve in that run.
 jobs:
-  foundation:
-    name: Spotless, parent, and idempotency-core
+  resolve-maven:
+    name: Resolve Maven dependencies
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -27,7 +29,42 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: maven
+
+      # Exact hit: nothing new to download, and the cache is immutable.
+      # Miss or prefix hit: fill the gaps, then the post step saves this key.
+      - name: Cache Maven repository
+        id: maven-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-repo-${{ runner.os }}-
+
+      - name: Resolve dependencies once
+        if: steps.maven-cache.outputs.cache-hit != 'true'
+        run: bash .github/mvn-resolve-deps.sh
+
+  foundation:
+    name: Spotless, parent, and idempotency-core
+    needs: resolve-maven
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Restore Maven repository
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          fail-on-cache-miss: true
 
       # fail fast on formatting before spending time on tests
       - name: Check code format (Spotless)
@@ -78,7 +115,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: maven
+
+      - name: Restore Maven repository
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          fail-on-cache-miss: true
 
       - name: Install parent POM
         run: bash .github/mvn-retry.sh mvn -B -ntp -N install
@@ -123,7 +166,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: maven
+
+      - name: Restore Maven repository
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          fail-on-cache-miss: true
 
       - name: Install parent POM
         run: bash .github/mvn-retry.sh mvn -B -ntp -N install
@@ -169,7 +218,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: maven
+
+      - name: Restore Maven repository
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          fail-on-cache-miss: true
 
       - name: Install parent POM
         run: bash .github/mvn-retry.sh mvn -B -ntp -N install
@@ -215,7 +270,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: maven
+
+      - name: Restore Maven repository
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          fail-on-cache-miss: true
 
       - name: Install parent POM
         run: bash .github/mvn-retry.sh mvn -B -ntp -N install
@@ -261,7 +322,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: maven
+
+      - name: Restore Maven repository
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          fail-on-cache-miss: true
 
       - name: ${{ matrix.name }}
         run: bash .github/mvn-retry.sh mvn -B -ntp verify -pl ${{ matrix.module }} -am -P ${{ matrix.profile }}
