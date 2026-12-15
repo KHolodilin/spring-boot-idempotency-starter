@@ -98,16 +98,34 @@ public final class DefaultIdempotencyService implements IdempotencyService {
         }
 
         if (lookupBeforeAcquire) {
-            IdempotencyRecord existing = persistenceStore.find(key).orElse(null);
-            if (existing != null && isUsable(existing)) {
-                metrics.lookupHit(LEVEL_PERSISTENCE);
-                promote(existing);
-                return replay(existing, fingerprint, resultType);
+            ExecutionResult<RS> persisted = replayPersisted(key, fingerprint, resultType);
+            if (persisted != null) {
+                return persisted;
             }
         }
 
         Duration effectiveTtl = ttlSet ? ttlOverride : persistenceTtl;
+        return acquireAndRun(key, fingerprint, effectiveTtl, resultType, action);
+    }
 
+    private <RS> @Nullable ExecutionResult<RS> replayPersisted(
+            IdempotencyKey key, String fingerprint, Class<RS> resultType) {
+        Optional<IdempotencyRecord> found = persistenceStore.find(key);
+        if (found.isEmpty() || !isUsable(found.get())) {
+            return null;
+        }
+        IdempotencyRecord record = found.get();
+        metrics.lookupHit(LEVEL_PERSISTENCE);
+        promote(record);
+        return replay(record, fingerprint, resultType);
+    }
+
+    private <RS> ExecutionResult<RS> acquireAndRun(
+            IdempotencyKey key,
+            String fingerprint,
+            @Nullable Duration effectiveTtl,
+            Class<RS> resultType,
+            Supplier<ExecutionResult<RS>> action) {
         for (int attempt = 0; attempt < MAX_ACQUIRE_ATTEMPTS; attempt++) {
             Instant createdAt = clock.instant();
             Instant expiresAt = effectiveTtl == null ? null : createdAt.plus(effectiveTtl);
@@ -124,12 +142,9 @@ public final class DefaultIdempotencyService implements IdempotencyService {
             }
 
             metrics.acquireConflict();
-            Optional<IdempotencyRecord> found = persistenceStore.find(key);
-            if (found.isPresent() && isUsable(found.get())) {
-                IdempotencyRecord record = found.get();
-                metrics.lookupHit(LEVEL_PERSISTENCE);
-                promote(record);
-                return replay(record, fingerprint, resultType);
+            ExecutionResult<RS> replayed = replayPersisted(key, fingerprint, resultType);
+            if (replayed != null) {
+                return replayed;
             }
             // The concurrent holder rolled back — try to acquire again.
         }

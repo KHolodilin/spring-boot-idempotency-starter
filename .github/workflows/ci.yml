@@ -6,9 +6,17 @@ on:
   pull_request:
     branches: [ main ]
 
+# Parallel jobs hit Maven Central together. Retry only HTTP 429; a test failure
+# still fails the job on the first attempt.
+env:
+  MVN_RETRY_ONLY_429: "1"
+
+# Independent modules share a matrix. A wave starts only after the previous
+# wave's jobs succeed. Each job installs the parent POM, then builds its module
+# with -am from the repo root so reactor dependencies resolve in that run.
 jobs:
-  build:
-    name: Build and test
+  foundation:
+    name: Spotless, parent, and idempotency-core
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -23,34 +31,288 @@ jobs:
 
       # fail fast on formatting before spending time on tests
       - name: Check code format (Spotless)
-        run: mvn -B -ntp spotless:check
+        run: bash .github/mvn-retry.sh mvn -B -ntp spotless:check
 
-      - name: Build and verify
-        run: mvn -B -ntp clean verify
+      - name: Install parent POM
+        run: bash .github/mvn-retry.sh mvn -B -ntp -N install
 
-      - name: Verify Boot 3 servlet starter on 3.4
-        run: mvn -B -ntp verify -pl idempotency-spring-boot-starter-boot3 -am -P boot3-34
+      - name: Verify idempotency-core
+        run: bash .github/mvn-retry.sh mvn -B -ntp install -pl idempotency-core -am
 
-      - name: Verify Boot 3 reactive starter on 3.4
-        run: mvn -B -ntp verify -pl idempotency-spring-boot-starter-reactive-boot3 -am -P boot3-34
-
-      - name: Verify Boot 3 servlet starter on latest 3.x
-        run: mvn -B -ntp verify -pl idempotency-spring-boot-starter-boot3 -am -P boot3-latest
-
-      - name: Verify Boot 3 reactive starter on latest 3.x
-        run: mvn -B -ntp verify -pl idempotency-spring-boot-starter-reactive-boot3 -am -P boot3-latest
-
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v7
+      - name: Upload JaCoCo report
+        uses: actions/upload-artifact@v7
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: "**/target/site/jacoco/jacoco.xml"
-          fail_ci_if_error: false
+          name: jacoco-idempotency-core
+          path: idempotency-core/target/site/jacoco/jacoco.xml
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: surefire-reports
+          name: surefire-idempotency-core
           path: "**/target/surefire-reports/*"
           retention-days: 7
+          if-no-files-found: ignore
+
+  after-core:
+    name: Verify ${{ matrix.module }}
+    needs: foundation
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - idempotency-core-reactive
+          - idempotency-jackson3
+          - idempotency-jackson2
+          - idempotency-persistence-jdbc
+          - idempotency-local-cache-caffeine
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Install parent POM
+        run: bash .github/mvn-retry.sh mvn -B -ntp -N install
+
+      - name: Verify ${{ matrix.module }}
+        run: bash .github/mvn-retry.sh mvn -B -ntp install -pl ${{ matrix.module }} -am
+
+      - name: Upload JaCoCo report
+        uses: actions/upload-artifact@v7
+        with:
+          name: jacoco-${{ matrix.module }}
+          path: ${{ matrix.module }}/target/site/jacoco/jacoco.xml
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: surefire-${{ matrix.module }}
+          path: "**/target/surefire-reports/*"
+          retention-days: 7
+          if-no-files-found: ignore
+
+  after-core-libs:
+    name: Verify ${{ matrix.module }}
+    needs: after-core
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - idempotency-persistence-r2dbc
+          - idempotency-distributed-cache-redis
+          - idempotency-distributed-cache-redis-reactive
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Install parent POM
+        run: bash .github/mvn-retry.sh mvn -B -ntp -N install
+
+      - name: Verify ${{ matrix.module }}
+        run: bash .github/mvn-retry.sh mvn -B -ntp install -pl ${{ matrix.module }} -am
+
+      - name: Upload JaCoCo report
+        uses: actions/upload-artifact@v7
+        with:
+          name: jacoco-${{ matrix.module }}
+          path: ${{ matrix.module }}/target/site/jacoco/jacoco.xml
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: surefire-${{ matrix.module }}
+          path: "**/target/surefire-reports/*"
+          retention-days: 7
+          if-no-files-found: ignore
+
+  starters:
+    name: Verify ${{ matrix.module }}
+    needs: after-core-libs
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - idempotency-spring-boot-starter
+          - idempotency-spring-boot-starter-reactive
+          - idempotency-spring-boot-starter-boot3
+          - idempotency-spring-boot-starter-reactive-boot3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Install parent POM
+        run: bash .github/mvn-retry.sh mvn -B -ntp -N install
+
+      - name: Verify ${{ matrix.module }}
+        run: bash .github/mvn-retry.sh mvn -B -ntp install -pl ${{ matrix.module }} -am
+
+      - name: Upload JaCoCo report
+        uses: actions/upload-artifact@v7
+        with:
+          name: jacoco-${{ matrix.module }}
+          path: ${{ matrix.module }}/target/site/jacoco/jacoco.xml
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: surefire-${{ matrix.module }}
+          path: "**/target/surefire-reports/*"
+          retention-days: 7
+          if-no-files-found: ignore
+
+  demos:
+    name: Verify ${{ matrix.module }}
+    needs: starters
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - idempotency-demo
+          - idempotency-demo-boot3
+          - idempotency-demo-reactive
+          - idempotency-demo-reactive-boot3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Install parent POM
+        run: bash .github/mvn-retry.sh mvn -B -ntp -N install
+
+      - name: Verify ${{ matrix.module }}
+        run: bash .github/mvn-retry.sh mvn -B -ntp install -pl ${{ matrix.module }} -am
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: surefire-${{ matrix.module }}
+          path: "**/target/surefire-reports/*"
+          retention-days: 7
+          if-no-files-found: ignore
+
+  boot3:
+    name: ${{ matrix.name }}
+    needs: demos
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Verify Boot 3 servlet starter on 3.4
+            module: idempotency-spring-boot-starter-boot3
+            profile: boot3-34
+          - name: Verify Boot 3 reactive starter on 3.4
+            module: idempotency-spring-boot-starter-reactive-boot3
+            profile: boot3-34
+          - name: Verify Boot 3 servlet starter on latest 3.x
+            module: idempotency-spring-boot-starter-boot3
+            profile: boot3-latest
+          - name: Verify Boot 3 reactive starter on latest 3.x
+            module: idempotency-spring-boot-starter-reactive-boot3
+            profile: boot3-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: ${{ matrix.name }}
+        run: bash .github/mvn-retry.sh mvn -B -ntp verify -pl ${{ matrix.module }} -am -P ${{ matrix.profile }}
+
+      - name: Stage JaCoCo reports
+        run: |
+          set -euo pipefail
+          stage="${RUNNER_TEMP}/jacoco"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          while IFS= read -r -d '' report; do
+            rel="${report#./}"
+            module="${rel%%/*}"
+            mkdir -p "$stage/$module"
+            cp "$report" "$stage/$module/jacoco.xml"
+          done < <(find . -path '*/target/site/jacoco/jacoco.xml' -print0)
+
+      - name: Upload JaCoCo reports
+        uses: actions/upload-artifact@v7
+        with:
+          name: jacoco-${{ matrix.profile }}-${{ matrix.module }}
+          path: ${{ runner.temp }}/jacoco
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: surefire-${{ matrix.profile }}-${{ matrix.module }}
+          path: "**/target/surefire-reports/*"
+          retention-days: 7
+          if-no-files-found: ignore
+
+  coverage:
+    name: Upload coverage to Codecov
+    needs: [foundation, after-core, after-core-libs, starters, demos, boot3]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download JaCoCo reports
+        uses: actions/download-artifact@v7
+        with:
+          pattern: jacoco-*
+          path: jacoco-reports
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: "jacoco-reports/**/jacoco.xml"
+          fail_ci_if_error: false

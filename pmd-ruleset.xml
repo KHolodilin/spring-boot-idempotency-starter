@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  PMD rules for spring-boot-idempotency-starter.
+  Keeps the maven-pmd-plugin default ruleset and adds complexity / NCSS gates.
+  Resolved via maven.multiModuleProjectDirectory (repo root marked by .mvn/),
+  so the same file works from the reactor root, -pl, a child working directory,
+  and -f module/pom.xml.
+-->
+<ruleset name="Spring Boot Idempotency Starter"
+    xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+
+  <description>
+    Standard Maven PMD Plugin defaults plus CyclomaticComplexity, CognitiveComplexity,
+    and NcssCount thresholds. Fail the build on any violation.
+  </description>
+
+  <!-- Existing standard rules (maven-pmd-plugin default). -->
+  <rule ref="rulesets/java/maven-pmd-plugin-default.xml"/>
+
+  <rule ref="category/java/design.xml/CyclomaticComplexity">
+    <properties>
+      <property name="methodReportLevel" value="10"/>
+      <property name="classReportLevel" value="80"/>
+    </properties>
+  </rule>
+
+  <rule ref="category/java/design.xml/CognitiveComplexity">
+    <properties>
+      <property name="reportLevel" value="15"/>
+    </properties>
+  </rule>
+
+  <rule ref="category/java/design.xml/NcssCount">
+    <properties>
+      <property name="methodReportLevel" value="60"/>
+      <property name="classReportLevel" value="1500"/>
+    </properties>
+  </rule>
+</ruleset>

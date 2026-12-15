@@ -174,6 +174,25 @@ class CanonicalJsonFingerprintStrategyTest {
     }
 
     @Test
+    void pojoNodeFallsBackToJacksonToString() {
+        var node = Json.mapper().getNodeFactory().pojoNode(List.of("embedded"));
+
+        assertThat(strategy.canonicalize(node)).isEqualTo(node.toString());
+    }
+
+    @Test
+    void controlCharacterBelowSpaceIsUnicodeEscaped() {
+        assertThat(strategy.canonicalize(Json.valueToTree("\u0001"))).isEqualTo("\"\\u0001\"");
+    }
+
+    @Test
+    void backslashIsEscapedDeterministically() {
+        String canonical = strategy.canonicalize(Json.valueToTree(Map.of("s", "a\\b")));
+
+        assertThat(canonical).isEqualTo("{\"s\":\"a\\\\b\"}");
+    }
+
+    @Test
     void parityFixtureMatchesJackson2DocumentedHash() {
         Map<String, Object> meta = new LinkedHashMap<>();
         meta.put("z", 1);

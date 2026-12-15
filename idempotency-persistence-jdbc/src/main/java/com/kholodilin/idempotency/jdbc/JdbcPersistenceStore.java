@@ -125,7 +125,7 @@ public final class JdbcPersistenceStore implements PersistenceStore {
         }
     }
 
-    private static IdempotencyRecord mapRecord(ResultSet rs, int rowNum) throws SQLException {
+    private static IdempotencyRecord mapRecord(ResultSet rs, int ignoredRowNum) throws SQLException {
         return new IdempotencyRecord(
                 new IdempotencyKey(rs.getString("operation"), rs.getString("idempotency_key")),
                 IdempotencyStatus.valueOf(rs.getString("status")),
