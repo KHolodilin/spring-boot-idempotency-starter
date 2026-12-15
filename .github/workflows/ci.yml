@@ -7,9 +7,13 @@ on:
     branches: [ main ]
 
 # One job resolves dependencies and saves ~/.m2. Later jobs restore that
-# cache before Maven runs, so the matrix does not stampede Central for
-# reactor-core. A 429 on that single resolve is retried; any other Maven
-# failure, including a test failure, still fails on the first attempt.
+# cache and build offline, so the matrix does not call Maven Central.
+# A pull-request cache is not visible on main. The key includes the resolve
+# script, so main does not reuse a repository filled before that script
+# downloaded the mediated tree (byte-buddy 1.18.15). On a miss, main resolves
+# once, saves the cache on main, and the following jobs restore that key.
+# A 429 on that single resolve is retried; any other Maven failure, including
+# a test failure, still fails on the first attempt.
 env:
   MVN_RETRY_ONLY_429: "1"
 
@@ -37,7 +41,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.m2/repository
-          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.github/mvn-resolve-deps.sh') }}
           restore-keys: |
             maven-repo-${{ runner.os }}-
 
@@ -63,18 +67,18 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.m2/repository
-          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.github/mvn-resolve-deps.sh') }}
           fail-on-cache-miss: true
 
       # fail fast on formatting before spending time on tests
       - name: Check code format (Spotless)
-        run: bash .github/mvn-retry.sh mvn -B -ntp spotless:check
+        run: bash .github/mvn-retry.sh mvn -B -ntp -o spotless:check
 
       - name: Install parent POM
-        run: bash .github/mvn-retry.sh mvn -B -ntp -N install
+        run: bash .github/mvn-retry.sh mvn -B -ntp -o -N install
 
       - name: Verify idempotency-core
-        run: bash .github/mvn-retry.sh mvn -B -ntp install -pl idempotency-core -am
+        run: bash .github/mvn-retry.sh mvn -B -ntp -o install -pl idempotency-core -am
 
       - name: Upload JaCoCo report
         uses: actions/upload-artifact@v7
@@ -120,14 +124,14 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.m2/repository
-          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.github/mvn-resolve-deps.sh') }}
           fail-on-cache-miss: true
 
       - name: Install parent POM
-        run: bash .github/mvn-retry.sh mvn -B -ntp -N install
+        run: bash .github/mvn-retry.sh mvn -B -ntp -o -N install
 
       - name: Verify ${{ matrix.module }}
-        run: bash .github/mvn-retry.sh mvn -B -ntp install -pl ${{ matrix.module }} -am
+        run: bash .github/mvn-retry.sh mvn -B -ntp -o install -pl ${{ matrix.module }} -am
 
       - name: Upload JaCoCo report
         uses: actions/upload-artifact@v7
@@ -171,14 +175,14 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.m2/repository
-          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.github/mvn-resolve-deps.sh') }}
           fail-on-cache-miss: true
 
       - name: Install parent POM
-        run: bash .github/mvn-retry.sh mvn -B -ntp -N install
+        run: bash .github/mvn-retry.sh mvn -B -ntp -o -N install
 
       - name: Verify ${{ matrix.module }}
-        run: bash .github/mvn-retry.sh mvn -B -ntp install -pl ${{ matrix.module }} -am
+        run: bash .github/mvn-retry.sh mvn -B -ntp -o install -pl ${{ matrix.module }} -am
 
       - name: Upload JaCoCo report
         uses: actions/upload-artifact@v7
@@ -223,14 +227,14 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.m2/repository
-          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.github/mvn-resolve-deps.sh') }}
           fail-on-cache-miss: true
 
       - name: Install parent POM
-        run: bash .github/mvn-retry.sh mvn -B -ntp -N install
+        run: bash .github/mvn-retry.sh mvn -B -ntp -o -N install
 
       - name: Verify ${{ matrix.module }}
-        run: bash .github/mvn-retry.sh mvn -B -ntp install -pl ${{ matrix.module }} -am
+        run: bash .github/mvn-retry.sh mvn -B -ntp -o install -pl ${{ matrix.module }} -am
 
       - name: Upload JaCoCo report
         uses: actions/upload-artifact@v7
@@ -275,14 +279,14 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.m2/repository
-          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.github/mvn-resolve-deps.sh') }}
           fail-on-cache-miss: true
 
       - name: Install parent POM
-        run: bash .github/mvn-retry.sh mvn -B -ntp -N install
+        run: bash .github/mvn-retry.sh mvn -B -ntp -o -N install
 
       - name: Verify ${{ matrix.module }}
-        run: bash .github/mvn-retry.sh mvn -B -ntp install -pl ${{ matrix.module }} -am
+        run: bash .github/mvn-retry.sh mvn -B -ntp -o install -pl ${{ matrix.module }} -am
 
       - name: Upload test reports on failure
         if: failure()
@@ -327,11 +331,11 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.m2/repository
-          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.github/mvn-resolve-deps.sh') }}
           fail-on-cache-miss: true
 
       - name: ${{ matrix.name }}
-        run: bash .github/mvn-retry.sh mvn -B -ntp verify -pl ${{ matrix.module }} -am -P ${{ matrix.profile }}
+        run: bash .github/mvn-retry.sh mvn -B -ntp -o verify -pl ${{ matrix.module }} -am -P ${{ matrix.profile }}
 
       - name: Stage JaCoCo reports
         run: |
