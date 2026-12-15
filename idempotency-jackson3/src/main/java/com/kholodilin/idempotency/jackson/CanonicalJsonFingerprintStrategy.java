@@ -59,48 +59,54 @@ public final class CanonicalJsonFingerprintStrategy implements FingerprintStrate
 
     private void writeCanonical(JsonNode node, StringBuilder sb) {
         switch (node) {
-            case ObjectNode object -> {
-                Map<String, JsonNode> sorted = new TreeMap<>();
-                for (Map.Entry<String, JsonNode> property : object.properties()) {
-                    sorted.put(property.getKey(), property.getValue());
-                }
-                sb.append('{');
-                boolean first = true;
-                for (Map.Entry<String, JsonNode> entry : sorted.entrySet()) {
-                    if (!first) {
-                        sb.append(',');
-                    }
-                    first = false;
-                    writeString(entry.getKey(), sb);
-                    sb.append(':');
-                    writeCanonical(entry.getValue(), sb);
-                }
-                sb.append('}');
-            }
-            case ArrayNode array -> {
-                sb.append('[');
-                boolean first = true;
-                for (JsonNode element : array) {
-                    if (!first) {
-                        sb.append(',');
-                    }
-                    first = false;
-                    writeCanonical(element, sb);
-                }
-                sb.append(']');
-            }
+            case ObjectNode object -> writeObject(object, sb);
+            case ArrayNode array -> writeArray(array, sb);
             case NumericNode number -> sb.append(normalize(number.numberValue()));
             case BooleanNode bool -> sb.append(bool.booleanValue());
-            default -> {
-                if (node.isNull()) {
-                    sb.append("null");
-                } else if (node.isString()) {
-                    writeString(node.stringValue(), sb);
-                } else {
-                    // binary / POJO and any future node types: fall back to Jackson output
-                    sb.append(node.toString());
-                }
+            default -> writeOther(node, sb);
+        }
+    }
+
+    private void writeObject(ObjectNode object, StringBuilder sb) {
+        Map<String, JsonNode> sorted = new TreeMap<>();
+        for (Map.Entry<String, JsonNode> property : object.properties()) {
+            sorted.put(property.getKey(), property.getValue());
+        }
+        sb.append('{');
+        boolean first = true;
+        for (Map.Entry<String, JsonNode> entry : sorted.entrySet()) {
+            if (!first) {
+                sb.append(',');
             }
+            first = false;
+            writeString(entry.getKey(), sb);
+            sb.append(':');
+            writeCanonical(entry.getValue(), sb);
+        }
+        sb.append('}');
+    }
+
+    private void writeArray(ArrayNode array, StringBuilder sb) {
+        sb.append('[');
+        boolean first = true;
+        for (JsonNode element : array) {
+            if (!first) {
+                sb.append(',');
+            }
+            first = false;
+            writeCanonical(element, sb);
+        }
+        sb.append(']');
+    }
+
+    private void writeOther(JsonNode node, StringBuilder sb) {
+        if (node.isNull()) {
+            sb.append("null");
+        } else if (node.isString()) {
+            writeString(node.stringValue(), sb);
+        } else {
+            // binary / POJO and any future node types: fall back to Jackson output
+            sb.append(node.toString());
         }
     }
 
@@ -117,25 +123,30 @@ public final class CanonicalJsonFingerprintStrategy implements FingerprintStrate
     private static void writeString(String value, StringBuilder sb) {
         sb.append('"');
         for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            switch (c) {
-                case '"' -> sb.append("\\\"");
-                case '\\' -> sb.append("\\\\");
-                case '\b' -> sb.append("\\b");
-                case '\f' -> sb.append("\\f");
-                case '\n' -> sb.append("\\n");
-                case '\r' -> sb.append("\\r");
-                case '\t' -> sb.append("\\t");
-                default -> {
-                    if (c < 0x20) {
-                        sb.append(String.format("\\u%04x", (int) c));
-                    } else {
-                        sb.append(c);
-                    }
-                }
-            }
+            appendEscaped(value.charAt(i), sb);
         }
         sb.append('"');
+    }
+
+    private static void appendEscaped(char c, StringBuilder sb) {
+        switch (c) {
+            case '"' -> sb.append("\\\"");
+            case '\\' -> sb.append("\\\\");
+            case '\b' -> sb.append("\\b");
+            case '\f' -> sb.append("\\f");
+            case '\n' -> sb.append("\\n");
+            case '\r' -> sb.append("\\r");
+            case '\t' -> sb.append("\\t");
+            default -> appendUnescaped(c, sb);
+        }
+    }
+
+    private static void appendUnescaped(char c, StringBuilder sb) {
+        if (c < 0x20) {
+            sb.append(String.format("\\u%04x", (int) c));
+        } else {
+            sb.append(c);
+        }
     }
 
     private MessageDigest digest() {
