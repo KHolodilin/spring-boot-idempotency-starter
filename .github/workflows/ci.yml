@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [ main ]
 
+# Parallel jobs hit Maven Central together. Retry only HTTP 429; a test failure
+# still fails the job on the first attempt.
+env:
+  MVN_RETRY_ONLY_429: "1"
+
 # Independent modules share a matrix. A wave starts only after the previous
 # wave's jobs succeed. Each job installs the parent POM, then builds its module
 # with -am from the repo root so reactor dependencies resolve in that run.
@@ -26,13 +31,13 @@ jobs:
 
       # fail fast on formatting before spending time on tests
       - name: Check code format (Spotless)
-        run: mvn -B -ntp spotless:check
+        run: bash .github/mvn-retry.sh mvn -B -ntp spotless:check
 
       - name: Install parent POM
-        run: mvn -B -ntp -N install
+        run: bash .github/mvn-retry.sh mvn -B -ntp -N install
 
       - name: Verify idempotency-core
-        run: mvn -B -ntp install -pl idempotency-core -am
+        run: bash .github/mvn-retry.sh mvn -B -ntp install -pl idempotency-core -am
 
       - name: Upload JaCoCo report
         uses: actions/upload-artifact@v7
@@ -76,10 +81,10 @@ jobs:
           cache: maven
 
       - name: Install parent POM
-        run: mvn -B -ntp -N install
+        run: bash .github/mvn-retry.sh mvn -B -ntp -N install
 
       - name: Verify ${{ matrix.module }}
-        run: mvn -B -ntp install -pl ${{ matrix.module }} -am
+        run: bash .github/mvn-retry.sh mvn -B -ntp install -pl ${{ matrix.module }} -am
 
       - name: Upload JaCoCo report
         uses: actions/upload-artifact@v7
@@ -121,10 +126,10 @@ jobs:
           cache: maven
 
       - name: Install parent POM
-        run: mvn -B -ntp -N install
+        run: bash .github/mvn-retry.sh mvn -B -ntp -N install
 
       - name: Verify ${{ matrix.module }}
-        run: mvn -B -ntp install -pl ${{ matrix.module }} -am
+        run: bash .github/mvn-retry.sh mvn -B -ntp install -pl ${{ matrix.module }} -am
 
       - name: Upload JaCoCo report
         uses: actions/upload-artifact@v7
@@ -167,10 +172,10 @@ jobs:
           cache: maven
 
       - name: Install parent POM
-        run: mvn -B -ntp -N install
+        run: bash .github/mvn-retry.sh mvn -B -ntp -N install
 
       - name: Verify ${{ matrix.module }}
-        run: mvn -B -ntp install -pl ${{ matrix.module }} -am
+        run: bash .github/mvn-retry.sh mvn -B -ntp install -pl ${{ matrix.module }} -am
 
       - name: Upload JaCoCo report
         uses: actions/upload-artifact@v7
@@ -213,10 +218,10 @@ jobs:
           cache: maven
 
       - name: Install parent POM
-        run: mvn -B -ntp -N install
+        run: bash .github/mvn-retry.sh mvn -B -ntp -N install
 
       - name: Verify ${{ matrix.module }}
-        run: mvn -B -ntp install -pl ${{ matrix.module }} -am
+        run: bash .github/mvn-retry.sh mvn -B -ntp install -pl ${{ matrix.module }} -am
 
       - name: Upload test reports on failure
         if: failure()
@@ -259,7 +264,7 @@ jobs:
           cache: maven
 
       - name: ${{ matrix.name }}
-        run: mvn -B -ntp verify -pl ${{ matrix.module }} -am -P ${{ matrix.profile }}
+        run: bash .github/mvn-retry.sh mvn -B -ntp verify -pl ${{ matrix.module }} -am -P ${{ matrix.profile }}
 
       - name: Stage JaCoCo reports
         run: |
