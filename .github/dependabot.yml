@@ -8,16 +8,25 @@ updates:
     exclude-paths:
       - "idempotency-spring-boot-starter-boot3/**"
       - "idempotency-spring-boot-starter-reactive-boot3/**"
+      - "idempotency-demo-boot3/**"
+      - "idempotency-demo-reactive-boot3/**"
     groups:
       spring-boot4:
         patterns:
           - "org.springframework.boot*"
+    ignore:
+      - dependency-name: "com.kholodilin:*"
 
   - package-ecosystem: maven
     directory: "/idempotency-spring-boot-starter-boot3"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 5
+    allow:
+      - dependency-name: "org.springframework.boot:spring-boot-dependencies"
+    ignore:
+      - dependency-name: "org.springframework.boot*"
+        update-types: ["version-update:semver-major"]
     groups:
       spring-boot3:
         patterns:
@@ -28,7 +37,12 @@ updates:
     directory: "/idempotency-spring-boot-starter-reactive-boot3"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 5
+    allow:
+      - dependency-name: "org.springframework.boot:spring-boot-dependencies"
+    ignore:
+      - dependency-name: "org.springframework.boot*"
+        update-types: ["version-update:semver-major"]
     groups:
       spring-boot3:
         patterns:
