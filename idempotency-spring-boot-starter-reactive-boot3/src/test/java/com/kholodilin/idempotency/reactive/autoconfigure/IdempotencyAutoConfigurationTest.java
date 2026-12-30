@@ -3,6 +3,7 @@ package com.kholodilin.idempotency.reactive.autoconfigure;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.kholodilin.idempotency.caffeine.CaffeineLocalCache;
 import com.kholodilin.idempotency.jackson2.CanonicalJsonFingerprintStrategy;
@@ -11,8 +12,10 @@ import com.kholodilin.idempotency.model.IdempotencyKey;
 import com.kholodilin.idempotency.model.IdempotencyRecord;
 import com.kholodilin.idempotency.r2dbc.R2dbcIdempotencyPersistenceCleanup;
 import com.kholodilin.idempotency.r2dbc.R2dbcPersistenceStore;
+import com.kholodilin.idempotency.r2dbc.R2dbcSchemaManager;
 import com.kholodilin.idempotency.r2dbc.SchemaMode;
 import com.kholodilin.idempotency.reactive.ReactiveIdempotencyService;
+import com.kholodilin.idempotency.reactive.core.DefaultReactiveIdempotencyService;
 import com.kholodilin.idempotency.reactive.spi.ReactiveDistributedCache;
 import com.kholodilin.idempotency.reactive.spi.ReactivePersistenceStore;
 import com.kholodilin.idempotency.reactive.spi.ReactiveTransactionContext;
@@ -31,6 +34,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.ReactiveRedisConnectionFactory;
 import org.springframework.r2dbc.core.DatabaseClient;
+import org.springframework.scheduling.config.CronTask;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.transaction.ReactiveTransactionManager;
 import reactor.core.publisher.Mono;
 
@@ -55,6 +60,12 @@ class IdempotencyAutoConfigurationTest {
                 .withPropertyValues("idempotency.persistence.schema.mode=none");
     }
 
+    private ApplicationContextRunner withCleanupEnabled() {
+        return withConnectionFactory()
+                .withBean(ReactiveTransactionManager.class, () -> mock(ReactiveTransactionManager.class))
+                .withPropertyValues("idempotency.persistence.cleanup.enabled=true");
+    }
+
     @Test
     void backsOffCompletelyWithoutConnectionFactory() {
         runner.run(context -> {
@@ -76,9 +87,11 @@ class IdempotencyAutoConfigurationTest {
     @Test
     void createsServiceAndR2dbcStoreWithConnectionFactory() {
         withConnectionFactory().run(context -> {
-            assertThat(context).hasSingleBean(ReactiveIdempotencyService.class);
+            assertThat(context.getBean(ReactiveIdempotencyService.class))
+                    .isInstanceOf(DefaultReactiveIdempotencyService.class);
             assertThat(context).hasSingleBean(FingerprintStrategy.class);
             assertThat(context).hasSingleBean(IdempotencySerializer.class);
+            assertThat(context.getBean(R2dbcSchemaManager.class)).isInstanceOf(R2dbcSchemaManager.class);
             assertThat(context.getBean(ReactivePersistenceStore.class)).isInstanceOf(R2dbcPersistenceStore.class);
             assertThat(context.getBean(ReactiveTransactionContext.class))
                     .isInstanceOf(SpringReactiveTransactionContext.class);
@@ -188,7 +201,8 @@ class IdempotencyAutoConfigurationTest {
                     assertThat(context.getBean(ReactivePersistenceStore.class))
                             .isSameAs(context.getBean(CustomBeansConfiguration.class).store);
                     assertThat(context).doesNotHaveBean(R2dbcPersistenceStore.class);
-                    assertThat(context).hasSingleBean(ReactiveIdempotencyService.class);
+                    assertThat(context.getBean(ReactiveIdempotencyService.class))
+                            .isInstanceOf(DefaultReactiveIdempotencyService.class);
                 });
     }
 
@@ -248,12 +262,33 @@ class IdempotencyAutoConfigurationTest {
 
     @Test
     void cleanupJobIsCreatedWhenEnabled() {
-        withConnectionFactory()
-                .withBean(ReactiveTransactionManager.class, () -> mock(ReactiveTransactionManager.class))
-                .withPropertyValues("idempotency.persistence.cleanup.enabled=true")
+        withCleanupEnabled().run(context -> {
+            assertThat(context).hasSingleBean(R2dbcIdempotencyPersistenceCleanup.class);
+            assertThat(context).hasSingleBean(ReactiveIdempotencyPersistenceCleanupJob.class);
+        });
+    }
+
+    @Test
+    void cleanupJobIsScheduledWithConfiguredCron() {
+        AtomicInteger runs = new AtomicInteger();
+        ReactiveIdempotencyPersistenceCleanupJob job = ReactiveIdempotencyPersistenceCleanupJobTest.job(
+                (before, limit) -> {
+                    runs.incrementAndGet();
+                    return Mono.just(0);
+                },
+                10);
+        withCleanupEnabled()
+                .withBean(ReactiveIdempotencyPersistenceCleanupJob.class, () -> job)
+                .withPropertyValues("idempotency.persistence.cleanup.cron=0 15 4 1 1 *")
                 .run(context -> {
-                    assertThat(context).hasSingleBean(R2dbcIdempotencyPersistenceCleanup.class);
-                    assertThat(context).hasSingleBean(ReactiveIdempotencyPersistenceCleanupJob.class);
+                    assertThat(context.getBean(ScheduledTaskHolder.class).getScheduledTasks())
+                            .singleElement()
+                            .satisfies(scheduled -> {
+                                CronTask task = (CronTask) scheduled.getTask();
+                                assertThat(task.getExpression()).isEqualTo("0 15 4 1 1 *");
+                                task.getRunnable().run();
+                            });
+                    assertThat(runs).hasValue(1);
                 });
     }
 
