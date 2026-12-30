@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -54,12 +55,14 @@ class DefaultIdempotencyServiceTest {
     private final InMemoryCache distributed = new InMemoryCache();
     private final Command command = new Command("o-1", new BigDecimal("10.00"));
     private final AtomicInteger actionCalls = new AtomicInteger();
+    private final IdempotencyMetrics metrics = mock(IdempotencyMetrics.class);
 
     private DefaultIdempotencyServiceBuilder serviceBuilder() {
         return new DefaultIdempotencyServiceBuilder(store)
                 .serializer(new TestIdempotencySerializer())
                 .fingerprintStrategy(new TestFingerprintStrategy())
                 .clock(clock)
+                .metrics(metrics)
                 .requireActiveTransaction(false);
     }
 
@@ -86,6 +89,8 @@ class DefaultIdempotencyServiceTest {
         assertThat(record.resultType()).isEqualTo(PaymentResult.class.getName());
         assertThat(record.resultPayload()).contains("pay-42");
         assertThat(record.expiresAt()).isEqualTo(NOW.plus(Duration.ofHours(24)));
+        verify(metrics).acquired();
+        verify(metrics).persisted(IdempotencyStatus.COMPLETED);
     }
 
     @Test
@@ -144,8 +149,15 @@ class DefaultIdempotencyServiceTest {
                         .key(KEY)
                         .request(otherPayload)
                         .execute(PaymentResult.class, this::countingAction))
-                .isInstanceOf(IdempotencyConflictException.class);
+                .isInstanceOfSatisfying(IdempotencyConflictException.class, e -> {
+                    TestFingerprintStrategy fingerprints = new TestFingerprintStrategy();
+                    assertThat(e.key()).isEqualTo(new IdempotencyKey(OPERATION, KEY));
+                    assertThat(e.storedFingerprint()).isEqualTo(fingerprints.calculate(command));
+                    assertThat(e.requestFingerprint()).isEqualTo(fingerprints.calculate(otherPayload));
+                });
         assertThat(actionCalls).hasValue(1);
+        verify(metrics).conflict();
+        verify(metrics, never()).replayed(any());
     }
 
     @Test
@@ -258,6 +270,8 @@ class DefaultIdempotencyServiceTest {
         assertThat(distributed.gets).hasValue(0);
         assertThat(store.findCalls).hasValue(0);
         assertThat(store.acquireCalls).hasValue(0);
+        verify(metrics).lookupHit("local");
+        verify(metrics).replayed(IdempotencyStatus.COMPLETED);
     }
 
     @Test
@@ -272,6 +286,7 @@ class DefaultIdempotencyServiceTest {
         assertThat(actionCalls).hasValue(0);
         assertThat(local.data).containsEntry(record.key(), record);
         assertThat(store.findCalls).hasValue(0);
+        verify(metrics).lookupHit("distributed");
     }
 
     @Test
@@ -288,6 +303,7 @@ class DefaultIdempotencyServiceTest {
         assertThat(store.findCalls).hasValue(1);
         assertThat(local.data).containsEntry(record.key(), record);
         assertThat(distributed.data).containsEntry(record.key(), record);
+        verify(metrics).lookupHit("persistence");
     }
 
     @Test
@@ -309,7 +325,12 @@ class DefaultIdempotencyServiceTest {
         DefaultIdempotencyService service =
                 serviceBuilder().lookupBeforeAcquire(true).build();
 
-        service.operation(OPERATION).key(KEY).request(command).execute(PaymentResult.class, this::countingAction);
+        ExecutionResult<PaymentResult> result = service.operation(OPERATION)
+                .key(KEY)
+                .request(command)
+                .execute(PaymentResult.class, this::countingAction);
+
+        assertThat(result).isEqualTo(ExecutionResult.success(new PaymentResult("pay-42")));
 
         assertThat(actionCalls).hasValue(0);
         assertThat(store.findCalls).hasValue(1);
@@ -368,10 +389,9 @@ class DefaultIdempotencyServiceTest {
 
     @Test
     void acquireConflictAndWaitAreRecorded() {
-        IdempotencyMetrics metrics = mock(IdempotencyMetrics.class);
         IdempotencyRecord record = completedRecord();
         store.data.put(record.key(), record);
-        DefaultIdempotencyService service = serviceBuilder().metrics(metrics).build();
+        DefaultIdempotencyService service = serviceBuilder().build();
 
         service.operation(OPERATION).key(KEY).request(command).execute(PaymentResult.class, this::countingAction);
 
@@ -408,19 +428,21 @@ class DefaultIdempotencyServiceTest {
     }
 
     @Test
+    void noAfterCommitCallbackIsRegisteredWithoutCaches() {
+        List<Runnable> deferred = new ArrayList<>();
+        DefaultIdempotencyService service =
+                serviceBuilder().transactionContext(capturing(deferred)).build();
+
+        service.operation(OPERATION).key(KEY).request(command).execute(PaymentResult.class, this::countingAction);
+
+        assertThat(actionCalls).hasValue(1);
+        assertThat(deferred).isEmpty();
+    }
+
+    @Test
     void cachePopulationIsDeferredUntilAfterCommit() {
         List<Runnable> deferred = new ArrayList<>();
-        TransactionContext capturing = new TransactionContext() {
-            @Override
-            public boolean isActive() {
-                return true;
-            }
-
-            @Override
-            public void afterCommit(Runnable action) {
-                deferred.add(action);
-            }
-        };
+        TransactionContext capturing = capturing(deferred);
         DefaultIdempotencyService service = serviceBuilder()
                 .localCache(local)
                 .distributedCache(distributed)
@@ -780,6 +802,20 @@ class DefaultIdempotencyServiceTest {
     }
 
     // ---------------------------------------------------------------- fixtures
+
+    private static TransactionContext capturing(List<Runnable> deferred) {
+        return new TransactionContext() {
+            @Override
+            public boolean isActive() {
+                return true;
+            }
+
+            @Override
+            public void afterCommit(Runnable action) {
+                deferred.add(action);
+            }
+        };
+    }
 
     private IdempotencyRecord completedRecord() {
         DefaultIdempotencyService probe = serviceBuilder().build();

@@ -7,9 +7,11 @@ import javax.sql.DataSource;
 
 import com.kholodilin.idempotency.IdempotencyService;
 import com.kholodilin.idempotency.caffeine.CaffeineLocalCache;
+import com.kholodilin.idempotency.core.DefaultIdempotencyService;
 import com.kholodilin.idempotency.jackson.CanonicalJsonFingerprintStrategy;
 import com.kholodilin.idempotency.jackson.JacksonIdempotencySerializer;
 import com.kholodilin.idempotency.jdbc.JdbcPersistenceStore;
+import com.kholodilin.idempotency.jdbc.JdbcSchemaManager;
 import com.kholodilin.idempotency.jdbc.SchemaMode;
 import com.kholodilin.idempotency.model.IdempotencyKey;
 import com.kholodilin.idempotency.model.IdempotencyRecord;
@@ -30,10 +32,15 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
+import org.springframework.scheduling.config.CronTask;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 class IdempotencyAutoConfigurationTest {
 
@@ -52,6 +59,12 @@ class IdempotencyAutoConfigurationTest {
                 .withPropertyValues("idempotency.persistence.schema.mode=none");
     }
 
+    private ApplicationContextRunner withCleanupEnabled() {
+        return withDataSource()
+                .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class))
+                .withPropertyValues("idempotency.persistence.cleanup.enabled=true");
+    }
+
     @Test
     void backsOffCompletelyWithoutDataSource() {
         runner.run(context -> {
@@ -63,9 +76,10 @@ class IdempotencyAutoConfigurationTest {
     @Test
     void createsServiceAndJdbcStoreWithDataSource() {
         withDataSource().run(context -> {
-            assertThat(context).hasSingleBean(IdempotencyService.class);
+            assertThat(context.getBean(IdempotencyService.class)).isInstanceOf(DefaultIdempotencyService.class);
             assertThat(context).hasSingleBean(FingerprintStrategy.class);
             assertThat(context).hasSingleBean(IdempotencySerializer.class);
+            assertThat(context.getBean(JdbcSchemaManager.class)).isInstanceOf(JdbcSchemaManager.class);
             assertThat(context.getBean(PersistenceStore.class)).isInstanceOf(JdbcPersistenceStore.class);
             assertThat(context.getBean(TransactionContext.class)).isInstanceOf(SpringTransactionContext.class);
         });
@@ -192,7 +206,7 @@ class IdempotencyAutoConfigurationTest {
             assertThat(context.getBean(PersistenceStore.class))
                     .isSameAs(context.getBean(CustomBeansConfiguration.class).store);
             assertThat(context).doesNotHaveBean(JdbcPersistenceStore.class);
-            assertThat(context).hasSingleBean(IdempotencyService.class);
+            assertThat(context.getBean(IdempotencyService.class)).isInstanceOf(DefaultIdempotencyService.class);
         });
     }
 
@@ -252,12 +266,29 @@ class IdempotencyAutoConfigurationTest {
 
     @Test
     void cleanupJobIsCreatedWhenEnabled() {
-        withDataSource()
-                .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class))
-                .withPropertyValues("idempotency.persistence.cleanup.enabled=true")
+        withCleanupEnabled().run(context -> {
+            assertThat(context).hasSingleBean(IdempotencyPersistenceCleanup.class);
+            assertThat(context).hasSingleBean(IdempotencyPersistenceCleanupJob.class);
+        });
+    }
+
+    @Test
+    void cleanupJobIsScheduledWithConfiguredCron() {
+        IdempotencyPersistenceCleanup cleanup = mock(IdempotencyPersistenceCleanup.class);
+        withCleanupEnabled()
+                .withBean(IdempotencyPersistenceCleanup.class, () -> cleanup)
+                .withPropertyValues(
+                        "idempotency.persistence.cleanup.cron=0 15 4 1 1 *",
+                        "idempotency.persistence.cleanup.batch-size=250")
                 .run(context -> {
-                    assertThat(context).hasSingleBean(IdempotencyPersistenceCleanup.class);
-                    assertThat(context).hasSingleBean(IdempotencyPersistenceCleanupJob.class);
+                    assertThat(context.getBean(ScheduledTaskHolder.class).getScheduledTasks())
+                            .singleElement()
+                            .satisfies(scheduled -> {
+                                CronTask task = (CronTask) scheduled.getTask();
+                                assertThat(task.getExpression()).isEqualTo("0 15 4 1 1 *");
+                                task.getRunnable().run();
+                            });
+                    verify(cleanup).deleteExpired(any(), eq(250));
                 });
     }
 

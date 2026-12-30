@@ -28,6 +28,8 @@ import com.kholodilin.idempotency.testsupport.InMemoryCache;
 import com.kholodilin.idempotency.testsupport.TestFingerprintStrategy;
 import com.kholodilin.idempotency.testsupport.TestIdempotencySerializer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
@@ -57,13 +59,22 @@ class DefaultReactiveIdempotencyServiceTest {
     private final InMemoryReactiveDistributedCache distributed = new InMemoryReactiveDistributedCache();
     private final Command command = new Command("o-1", new BigDecimal("10.00"));
     private final AtomicInteger actionCalls = new AtomicInteger();
+    private final IdempotencyMetrics metrics = mock(IdempotencyMetrics.class);
 
     private DefaultReactiveIdempotencyServiceBuilder serviceBuilder() {
         return new DefaultReactiveIdempotencyServiceBuilder(store)
                 .serializer(new TestIdempotencySerializer())
                 .fingerprintStrategy(new TestFingerprintStrategy())
                 .clock(clock)
+                .metrics(metrics)
                 .requireActiveTransaction(false);
+    }
+
+    private Mono<ExecutionResult<PaymentResult>> execute(DefaultReactiveIdempotencyService service) {
+        return service.operation(OPERATION)
+                .key(KEY)
+                .request(command)
+                .execute(PaymentResult.class, this::countingAction);
     }
 
     private Mono<ExecutionResult<PaymentResult>> countingAction() {
@@ -90,6 +101,8 @@ class DefaultReactiveIdempotencyServiceTest {
         assertThat(record.resultType()).isEqualTo(PaymentResult.class.getName());
         assertThat(record.resultPayload()).contains("pay-42");
         assertThat(record.expiresAt()).isEqualTo(NOW.plus(Duration.ofHours(24)));
+        verify(metrics).acquired();
+        verify(metrics).persisted(IdempotencyStatus.COMPLETED);
     }
 
     @Test
@@ -109,6 +122,8 @@ class DefaultReactiveIdempotencyServiceTest {
 
         assertThat(actionCalls).hasValue(1);
         assertThat(second).isEqualTo(first);
+        verify(metrics).lookupHit("persistence");
+        verify(metrics).replayed(IdempotencyStatus.COMPLETED);
     }
 
     @Test
@@ -138,6 +153,7 @@ class DefaultReactiveIdempotencyServiceTest {
         assertThat(replayedRejected.detailsJson()).isEqualTo(firstRejected.detailsJson());
         assertThat(replayedRejected.detailsAs(Details.class, new TestIdempotencySerializer()))
                 .isEqualTo(new Details(1500, 200));
+        verify(metrics).persisted(IdempotencyStatus.REJECTED);
     }
 
     @Test
@@ -157,6 +173,7 @@ class DefaultReactiveIdempotencyServiceTest {
                         .execute(PaymentResult.class, this::countingAction))
                 .verifyError(IdempotencyConflictException.class);
         assertThat(actionCalls).hasValue(1);
+        verify(metrics).conflict();
     }
 
     @Test
@@ -267,6 +284,7 @@ class DefaultReactiveIdempotencyServiceTest {
         assertThat(distributed.delegate.gets).hasValue(0);
         assertThat(store.delegate.findCalls).hasValue(0);
         assertThat(store.delegate.acquireCalls).hasValue(0);
+        verify(metrics).lookupHit("local");
     }
 
     @Test
@@ -285,6 +303,7 @@ class DefaultReactiveIdempotencyServiceTest {
         assertThat(actionCalls).hasValue(0);
         assertThat(local.data).containsEntry(record.key(), record);
         assertThat(store.delegate.findCalls).hasValue(0);
+        verify(metrics).lookupHit("distributed");
     }
 
     @Test
@@ -294,15 +313,14 @@ class DefaultReactiveIdempotencyServiceTest {
         DefaultReactiveIdempotencyService service =
                 serviceBuilder().lookupBeforeAcquire(true).build();
 
-        service.operation(OPERATION)
-                .key(KEY)
-                .request(command)
-                .execute(PaymentResult.class, this::countingAction)
-                .block();
+        StepVerifier.create(execute(service))
+                .expectNext(ExecutionResult.success(new PaymentResult("pay-42")))
+                .verifyComplete();
 
         assertThat(actionCalls).hasValue(0);
         assertThat(store.delegate.findCalls).hasValue(1);
         assertThat(store.delegate.acquireCalls).hasValue(0);
+        verify(metrics).lookupHit("persistence");
     }
 
     @Test
@@ -352,20 +370,37 @@ class DefaultReactiveIdempotencyServiceTest {
     }
 
     @Test
+    void noAfterCommitCallbackIsRegisteredWithoutCaches() {
+        List<Supplier<Mono<Void>>> deferred = new ArrayList<>();
+        DefaultReactiveIdempotencyService service =
+                serviceBuilder().transactionContext(capturing(deferred)).build();
+
+        execute(service).block();
+
+        assertThat(actionCalls).hasValue(1);
+        assertThat(deferred).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void singleConfiguredCacheIsPopulatedAfterCommit(boolean localOnly) {
+        List<Supplier<Mono<Void>>> deferred = new ArrayList<>();
+        DefaultReactiveIdempotencyServiceBuilder builder = serviceBuilder().transactionContext(capturing(deferred));
+        DefaultReactiveIdempotencyService service =
+                (localOnly ? builder.localCache(local) : builder.distributedCache(distributed)).build();
+
+        execute(service).block();
+
+        assertThat(deferred).hasSize(1);
+        deferred.get(0).get().block();
+        InMemoryCache populated = localOnly ? local : distributed.delegate;
+        assertThat(populated.data).containsKey(new IdempotencyKey(OPERATION, KEY));
+    }
+
+    @Test
     void cachePopulationIsDeferredUntilAfterCommit() {
         List<Supplier<Mono<Void>>> deferred = new ArrayList<>();
-        ReactiveTransactionContext capturing = new ReactiveTransactionContext() {
-            @Override
-            public Mono<Boolean> isActive() {
-                return Mono.just(true);
-            }
-
-            @Override
-            public Mono<Void> afterCommit(Supplier<Mono<Void>> action) {
-                deferred.add(action);
-                return Mono.empty();
-            }
-        };
+        ReactiveTransactionContext capturing = capturing(deferred);
         DefaultReactiveIdempotencyService service = serviceBuilder()
                 .localCache(local)
                 .distributedCache(distributed)
@@ -391,11 +426,9 @@ class DefaultReactiveIdempotencyServiceTest {
 
     @Test
     void acquireConflictAndWaitAreRecorded() {
-        IdempotencyMetrics metrics = mock(IdempotencyMetrics.class);
         IdempotencyRecord record = seedCompletedRecord();
         store.delegate.data.put(record.key(), record);
-        DefaultReactiveIdempotencyService service =
-                serviceBuilder().metrics(metrics).build();
+        DefaultReactiveIdempotencyService service = serviceBuilder().build();
 
         service.operation(OPERATION)
                 .key(KEY)
@@ -665,6 +698,21 @@ class DefaultReactiveIdempotencyServiceTest {
                 })
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Unexpected committed PROCESSING");
+    }
+
+    private static ReactiveTransactionContext capturing(List<Supplier<Mono<Void>>> deferred) {
+        return new ReactiveTransactionContext() {
+            @Override
+            public Mono<Boolean> isActive() {
+                return Mono.just(true);
+            }
+
+            @Override
+            public Mono<Void> afterCommit(Supplier<Mono<Void>> action) {
+                deferred.add(action);
+                return Mono.empty();
+            }
+        };
     }
 
     private IdempotencyRecord seedCompletedRecord() {

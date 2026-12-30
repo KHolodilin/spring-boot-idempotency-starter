@@ -65,6 +65,7 @@ class ExecutionResultTest {
                 (ExecutionResult.Rejected<String>) ExecutionResult.<String>rejected("LIMIT_EXCEEDED");
 
         assertThat(rejected.detailsJson()).isNull();
+        assertThat(rejected.isSuccess()).isFalse();
     }
 
     @Test
