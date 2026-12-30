@@ -23,6 +23,10 @@ The build runs all checks:
 - **Maven Enforcer** — environment and dependency rules
 - **Javadoc** — must build without errors
 
+Mutation testing is optional and is documented in the
+[README](README.md#mutation-testing-optional). PIT is independent of pull
+request checks, JaCoCo, and releases.
+
 ## Pull requests
 
 1. Fork the repository and create a branch from `main`.

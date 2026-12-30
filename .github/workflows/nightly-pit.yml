@@ -1,0 +1,168 @@
+name: PIT - 1. Run mutation tests
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+      timezone: Europe/Moscow
+  workflow_dispatch:
+    inputs:
+      threshold:
+        description: Minimum combined mutation score (integer 0–100%)
+        type: number
+        default: 80
+      idempotency-core:
+        description: idempotency-core
+        type: boolean
+        default: true
+      idempotency-core-reactive:
+        description: idempotency-core-reactive
+        type: boolean
+        default: true
+      idempotency-jackson3:
+        description: idempotency-jackson3
+        type: boolean
+        default: true
+      idempotency-jackson2:
+        description: idempotency-jackson2
+        type: boolean
+        default: true
+      idempotency-persistence-jdbc:
+        description: idempotency-persistence-jdbc
+        type: boolean
+        default: true
+      idempotency-persistence-r2dbc:
+        description: idempotency-persistence-r2dbc
+        type: boolean
+        default: true
+      idempotency-local-cache-caffeine:
+        description: idempotency-local-cache-caffeine
+        type: boolean
+        default: true
+      idempotency-distributed-cache-redis:
+        description: idempotency-distributed-cache-redis
+        type: boolean
+        default: true
+      idempotency-distributed-cache-redis-reactive:
+        description: idempotency-distributed-cache-redis-reactive
+        type: boolean
+        default: true
+      idempotency-spring-boot-starter:
+        description: idempotency-spring-boot-starter
+        type: boolean
+        default: true
+      idempotency-spring-boot-starter-reactive:
+        description: idempotency-spring-boot-starter-reactive
+        type: boolean
+        default: true
+      idempotency-spring-boot-starter-boot3:
+        description: idempotency-spring-boot-starter-boot3
+        type: boolean
+        default: true
+      idempotency-spring-boot-starter-reactive-boot3:
+        description: idempotency-spring-boot-starter-reactive-boot3
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-pit-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      threshold: ${{ steps.settings.outputs.threshold }}
+      modules: ${{ steps.settings.outputs.modules }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: settings
+        run: python3 .github/scripts/pit.py validate
+      - name: Check report and threshold handling
+        run: python3 -B -m unittest discover -s .github/scripts
+
+  pit:
+    name: pit (${{ matrix.module }})
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.validate.outputs.modules) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Build dependencies and mutate only this library
+        env:
+          MODULE: ${{ matrix.module }}
+        run: python3 .github/scripts/pit.py run "$MODULE"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pit-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.module }}
+          path: pit-results/pit-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.module }}/
+          retention-days: 14
+          if-no-files-found: error
+
+  summary:
+    needs: [validate, pit]
+    if: ${{ always() && needs.validate.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Select artifact names and destination for this attempt
+        id: download
+        env:
+          MODULES: ${{ needs.validate.outputs.modules }}
+        run: python3 .github/scripts/pit.py download-inputs
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.download.outputs.name }}
+          pattern: ${{ steps.download.outputs.pattern }}
+          path: ${{ steps.download.outputs.path }}
+      - name: Check selected reports
+        id: report
+        if: always()
+        env:
+          MATRIX_RESULT: ${{ needs.pit.result }}
+          THRESHOLD: ${{ needs.validate.outputs.threshold }}
+          MODULES: ${{ needs.validate.outputs.modules }}
+        run: |
+          status=0
+          python3 .github/scripts/pit.py summary "$THRESHOLD" || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pit-summary-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            pit-results/summary.md
+            pit-results/report.json
+          retention-days: 14
+          if-no-files-found: error
+      - name: Enforce the combined score
+        if: always()
+        env:
+          STATUS: ${{ steps.report.outputs.status }}
+        run: |
+          case "$STATUS" in
+            0) exit 0 ;;
+            1) echo "::error::Combined PIT score below threshold"; exit 1 ;;
+            *) echo "::error::Technical failure; re-run all jobs together"; exit 2 ;;
+          esac

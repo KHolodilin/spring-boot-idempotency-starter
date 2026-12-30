@@ -888,6 +888,111 @@ javadoc validity and a minimum of 80% line coverage per library module
 (JaCoCo; the HTML report lands in
 `<module>/target/site/jacoco/index.html`).
 
+### Mutation testing (optional)
+
+**Actions → [PIT - 1. Run mutation tests](https://github.com/KHolodilin/spring-boot-idempotency-starter/actions/workflows/nightly-pit.yml) → Run workflow**
+uses GitHub's branch selector. Leave all
+13 library checkboxes selected (the default) or choose a subset. At least one
+module is required. The integer `threshold` (0–100, default 80) applies only to
+that run. `0` still requires a complete report for every selected module.
+The nightly schedule runs all 13 on `main` at 03:17 Europe/Moscow with 80%.
+Both modes only produce reports. PIT is independent of PR checks, JaCoCo and releases.
+
+From a clean checkout, with Java 21, Maven 3.9+, Python 3.10+ and Docker:
+
+```bash
+# One library, from the repository root
+module=idempotency-persistence-jdbc
+mvn -B -ntp -pl "$module" -am clean install -DskipTests -DskipITs -Djacoco.skip=true
+mvn -B -ntp -Ppitest -pl "$module" -Djacoco.skip=true -DfailIfNoTests=true \
+  test org.pitest:pitest-maven:mutationCoverage
+
+# All 13 libraries, sequentially; prints the temporary report directory
+python3 .github/scripts/pit.py local       # 80%
+python3 .github/scripts/pit.py local 0     # report only; technical errors still fail
+python3 -B -m unittest discover -s .github/scripts
+# Optional: replay all 13 local reports and the reactive core subset against a fake GitHub API
+PIT_LOCAL_RESULTS=/path/to/pit-directory python3 -B -m unittest discover -s .github/scripts
+```
+
+Preparation compiles the core test JAR needed by several modules; Failsafe 3.7
+requires `-DskipITs` separately. Only the second command mutates code, without `-am`.
+PIT runs every `*Test` class in the module. This includes the Testcontainers
+`*IntegrationTest` classes, so the JDBC, R2DBC and Redis modules need Docker.
+The demos, the `*IT` smoke tests and the Boot 3 compatibility profiles are
+excluded. Single-module reports are in `<module>/target/pit-reports/`.
+
+The Actions summary shows the event, branch, SHA, run ID, attempt, threshold,
+selection (N/13), module timings and source links for `SURVIVED` and `NO_COVERAGE`.
+Download each module's XML, HTML and logs and the combined `summary.md` and
+`report.json` from the run's artifacts (14 days). If the Actions step summary
+exceeds 1 MiB, the preview stops between candidates. The `pit-summary-<ID>-<attempt>`
+artifact retains the full Markdown report. The gate uses **total detected /
+total mutations** across the selected modules only, including uncovered mutations
+in the denominator, without rounding. A timed-out mutant counts as detected.
+So does a mutant that fails in class-level setup such as `@BeforeAll`, which PIT
+records as `KILLED` with zero tests run.
+Missing or invalid reports and failed module jobs are technical failures: re-run
+**all jobs** together. A low score fails the gate after the complete report is saved.
+
+PIT 1.31.1 writes `partial="true"` even on a full run: its XML factory passes
+the line coverage display flag to the listener. Reports are kept unmodified.
+For this version the checker verifies normal execution, the local test classes
+and counts against PIT discovery, successful completion and agreement between
+the XML and PIT's final totals and per-status counts. Recheck this behavior
+when upgrading PIT.
+
+Each numbered candidate includes an English test issue draft, for example:
+
+- `Spring Boot Idempotency - [Test]: Check the boundary in IdempotencyPersistenceCleanupJob.deleteExpired()`\
+  Suggested labels: `enhancement`, `java`, `spring-boot`, `help wanted`, `up-for-grabs`
+
+The report and the publisher share a [Markdown template for `[Test]` issues](.github/scripts/pit-test-issue.md).
+`SURVIVED` means the tests reached the code but did not detect PIT's change.
+`NO_COVERAGE` means no test in that run reached the linked code. Neither
+result alone proves a production bug. Each draft suggests what to assert, lists
+acceptance criteria and includes commands for the affected module. Run them
+from the repository root in order: the first runs the tests and installs
+dependencies, and the second runs PIT only for that module.
+
+#### Publish reviewed PIT findings
+
+1. Review the draft, source lines and related issues. IDs such as `PIT-01` are
+   local to this report. Check for equivalent behavior across the Boot 3 and Boot 4 starters and the two Jackson modules.
+2. Each candidate in the Actions summary and archived Markdown links to
+   **[PIT - 2. Create issues](https://github.com/KHolodilin/spring-boot-idempotency-starter/actions/workflows/create-pit-issues.yml)**.
+   Choose **Run workflow** on **main**, even if PIT ran on a feature branch.
+   Expand **Branch, run_id, findings**, then copy the separate
+   `run_id` (`ID/attempt`, e.g. `123456789/2`) and `findings` values from the
+   candidate. A bare run ID means attempt 1; stale attempts are rejected.
+3. To select multiple reviewed findings from the same report, enter their IDs
+   together in `findings`, for example `PIT-01, PIT-03`. Spaces around IDs
+   and repetitions are ignored. Empty, malformed or unknown IDs reject the whole
+   selection before any write. There is no “all” option.
+
+Alternatively, expand **Windows cmd.exe** under a candidate and copy the one-line
+GitHub CLI command. **Running it starts issue creation immediately**, without
+opening the form. For multiple IDs, replace the last argument with
+`"findings=PIT-01, PIT-03"`. The same workflow checks apply.
+
+The end of the report lists each selected module name, then one Windows `cmd.exe`
+command with every finding ID from that module.
+**Running that command starts issue creation immediately** for the whole module.
+
+Only this manual workflow can write issues. It checks the saved artifact, run,
+attempt, matrix and score without re-running PIT. A failure solely at the score
+gate is eligible. Trusted `main` code rebuilds drafts from validated data using
+the current template. The workflow fields and CLI shortcut stay in the report only.
+New issues for every module get `enhancement`, `java`, `spring-boot`, `help wanted`
+and `up-for-grabs`. Existing issues are not relabeled. Assess `good first issue`
+and the size and difficulty labels manually.
+
+The workflow links new and existing issues, including closed ones. It matches
+a hidden marker based on module, class, method signature, mutator, description
+and status, independent of line numbers, run and finding ID. Keep the marker
+when editing. GitHub creates issues one at a time: if an API error interrupts
+publication, retry the same selection to skip issues already created.
+
 ## 📦 Releasing
 
 Push a tag — CI publishes signed artifacts to Maven Central and
